@@ -2,7 +2,7 @@
 
 # Check rules
 
-The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 139 rules in 10 packs, 2 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
+The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 140 rules in 10 packs, 2 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
 
 ## Rulesets
 
@@ -164,11 +164,12 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## struct
 
-1 rule, from an add-on.
+2 rules, from an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `struct.footing_unsupported` | error | 1 | `default`, `issue` | none | Column with no footing below it |
+| `struct.beam_section_unresolved` | warning | 1 | `default`, `issue` | none | Beam section isn't in the steel catalogue |
 
 ## systems
 
