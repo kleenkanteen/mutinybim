@@ -5,7 +5,7 @@ import { frameOf } from "../src/frame";
 import { STEEL_BEAM_PLAN_GRAPHICS } from "../src/graphics";
 import { beamSectionUnresolved } from "../src/lint";
 import { BEAM_SECTION_UNRESOLVED_RULE } from "../src/pack";
-import { BEAM_TYPE, twoBayFrame } from "./two-bay-frame";
+import { BEAM_TYPE, FT, ROOF_HEIGHT_FT, twoBayFrame } from "./two-bay-frame";
 
 const beam = {
   id: "sample",
@@ -34,6 +34,17 @@ describe("unresolved steel beam sections", () => {
       elementIds: ["sample"],
       message: expect.stringContaining('SYNTHETIC-UNKNOWN-260x310'),
     });
+  });
+
+  it("locates the warning at the beam start above the roof level, including its offset", () => {
+    const frame = twoBayFrame({ beamSection: "UNKNOWN" });
+    const original = frame.elements.B1;
+    if (original?.kind !== "beam" || original.placement?.kind !== "line") throw new Error("missing B1 placement");
+    const member = { ...original, placement: { ...original.placement, startOffsetMm: -FT } };
+    const current = { ...frame, elements: { ...frame.elements, B1: member } };
+    const at = beamSectionUnresolved(current, member)?.at;
+    expect(at?.level).toBe("Roof");
+    expect(at?.z_ft).toBeCloseTo(ROOF_HEIGHT_FT - 1);
   });
 
   it("emits the warning from the registered pack lint rule", () => {
@@ -84,7 +95,7 @@ describe("unresolved steel beam sections", () => {
     expect(quantities["qto.mass"]).toBeUndefined();
     const precast = { ...beamToCheck, classId: "struct.beam_precast", sectionName: "IT42/24" };
     expect(measureElement({ ...current.elements, B1: precast }, precast)!.values["qto.volume"]).toBeUndefined();
-    expect(beamSectionUnresolved(current, beamToCheck)).toMatchObject({ elementIds: ["B1"] });
+    expect(beamSectionUnresolved(current, beamToCheck)).toMatchObject({ elementIds: ["B1"], message: expect.stringContaining("invalid non-text value") });
   });
 
   it("uses the resolved type depth even when the legacy name is unknown", () => {

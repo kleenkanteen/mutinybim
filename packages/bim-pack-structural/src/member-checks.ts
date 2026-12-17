@@ -431,15 +431,23 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
   }
 }
 
-/** A partial script read must hold every member kind a seat or a clash could be with. */
-function membersReadIssue(rule: string): RuleDef["partialReadIssue"] {
+/** Missing type data must never revive a stale section from the beam itself. */
+export function beamTypeReadIssue(rule: string): NonNullable<RuleDef["partialReadIssue"]> {
   return (model, subject, scope) => {
-    const missing = (["beam", "column", "wall", "slab"] as const).filter((k) => !scope.holdsAll(k));
-    if (missing.length) return `To run ${rule}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.`;
     if (subject.kind === "beam" && subject.typeId && !model.elements[subject.typeId] && !scope.holdsAll("element_type")) {
       return `To run ${rule}, include beam type "${subject.typeId}" in reads.ids or add element_type to reads.kinds.`;
     }
     return null;
+  };
+}
+
+/** A partial script read must hold every member kind a seat or a clash could be with. */
+function membersReadIssue(rule: string): RuleDef["partialReadIssue"] {
+  const checkType = beamTypeReadIssue(rule);
+  return (model, subject, scope) => {
+    const missing = (["beam", "column", "wall", "slab"] as const).filter((k) => !scope.holdsAll(k));
+    if (missing.length) return `To run ${rule}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.`;
+    return checkType(model, subject, scope);
   };
 }
 

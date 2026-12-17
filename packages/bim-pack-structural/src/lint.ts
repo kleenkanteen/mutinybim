@@ -1,5 +1,6 @@
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
-import { frameSupportsOf, sectionNameOf } from "./frame";
+import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
+import { frameSupportsOf, sectionNameOf, STRUCT_KEYS } from "./frame";
 import { supportBearings } from "./load-path";
 import { sectionById } from "./sections";
 
@@ -64,13 +65,14 @@ export function beamSectionUnresolved(model: ModelState, el: BimElement): Struct
   if (el.kind !== "beam" || el.classId !== "struct.beam_steel") return null;
   const sectionName = sectionNameOf(model.elements, el);
   if (sectionName && sectionById(sectionName)) return null;
-  const placement = el.placement?.kind === "line" ? el.placement : null;
+  const placement = elementPlacementOf(model.elements, el)?.placement;
   const levelId = placement?.levelId ?? "";
   const level = model.elements[levelId];
   const levelName = level?.kind === "level" ? level.name : levelId || "Unknown level";
   const label = `Beam ${el.id}`;
-  const section = sectionName || "(not set)";
-  const zMm = placement?.startOffsetMm ?? 0;
+  const raw = sectionName ?? elementTypeValue(model.elements, el, STRUCT_KEYS.section);
+  const section = sectionName ?? (raw !== undefined && typeof raw !== "string" ? "(invalid non-text value)" : "(not set)");
+  const zMm = (level?.kind === "level" ? level.elevationMm : 0) + (placement?.kind === "line" ? placement.startOffsetMm : 0);
   return {
     id: `${BEAM_SECTION_UNRESOLVED_RULE_ID}:${el.id}`,
     rule: BEAM_SECTION_UNRESOLVED_RULE_ID,

@@ -46,7 +46,7 @@ import { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
 import { BEAM_SECTION_UNRESOLVED_RULE_ID, BEAM_SECTION_UNRESOLVED_RULE_VERSION, FOOTING_UNSUPPORTED_RULE_ID, FOOTING_UNSUPPORTED_RULE_VERSION, beamSectionUnresolved, footingUnsupported } from "./lint";
 import { LIVE_LOAD_RATE_TARGET, STRUCT_RATE_VALUES, STRUCT_SPACE_USES } from "./live-loads";
 import { LOAD_PATH_ADAPTER } from "./load-path";
-import { beamEndUnsupportedRule, bearingLengthRule, memberClashRule } from "./member-checks";
+import { beamEndUnsupportedRule, beamTypeReadIssue, bearingLengthRule, memberClashRule } from "./member-checks";
 import { STRUCTURAL_MEASURE_RULES } from "./measure";
 import { STRUCTURAL_MATERIALS } from "./materials";
 import { STRUCTURAL_SCHEDULE_TEMPLATES } from "./schedules";
@@ -71,6 +71,8 @@ export const FOOTING_UNSUPPORTED_RULE: RuleDef = {
   },
 };
 
+const sectionTypeReadIssue = beamTypeReadIssue(BEAM_SECTION_UNRESOLVED_RULE_ID);
+
 export const BEAM_SECTION_UNRESOLVED_RULE: RuleDef = {
   id: BEAM_SECTION_UNRESOLVED_RULE_ID,
   version: BEAM_SECTION_UNRESOLVED_RULE_VERSION,
@@ -79,7 +81,18 @@ export const BEAM_SECTION_UNRESOLVED_RULE: RuleDef = {
   title: "Beam section isn't in the steel catalogue",
   scope: "element",
   kinds: ["beam"],
-  reads: ["element_type"],
+  coordinationGroup: "structure",
+  reads: ["element_type", "level"],
+  partialReadIssue(model, subject, scope) {
+    if (subject.kind !== "beam" || subject.classId !== "struct.beam_steel") return null;
+    const typeIssue = sectionTypeReadIssue(model, subject, scope);
+    if (typeIssue) return typeIssue;
+    const levelId = subject.placement?.levelId;
+    if (levelId && !model.elements[levelId] && !scope.holdsAll("level")) {
+      return `To run ${BEAM_SECTION_UNRESOLVED_RULE_ID}, include the beam level "${levelId}" in reads.ids or set reads.levels to true.`;
+    }
+    return null;
+  },
   run(ctx, el) {
     const f = beamSectionUnresolved(ctx.model, el);
     if (f) ctx.emit({ rule: f.rule, severity: f.severity, elementIds: f.elementIds, at: f.at, message: f.message, ...(f.fix ? { fix: f.fix } : {}) });
