@@ -1,6 +1,8 @@
+import { measureElement } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import { STEEL_BEAM_BODY } from "../src/bodies";
 import { frameOf } from "../src/frame";
+import { STEEL_BEAM_PLAN_GRAPHICS } from "../src/graphics";
 import { beamSectionUnresolved } from "../src/lint";
 import { BEAM_SECTION_UNRESOLVED_RULE } from "../src/pack";
 import { BEAM_TYPE, twoBayFrame } from "./two-bay-frame";
@@ -72,6 +74,16 @@ describe("unresolved steel beam sections", () => {
 
     expect(frameOf(current).beams.find((b) => b.id === "B1")?.section).toBeNull();
     expect(STEEL_BEAM_BODY.solids(beamToCheck, { elements: current.elements, floorMm: 0 })).toEqual([]);
+    const drawing = STEEL_BEAM_PLAN_GRAPHICS.planGraphics(beamToCheck, {
+      elements: current.elements, scale: 100, levelId: "L1", detail: "coarse", drawing: "sheet", lookingUp: false, connectedTo: () => null,
+    });
+    expect(drawing).toEqual([expect.objectContaining({ form: "line" })]);
+    const quantities = measureElement(current.elements, beamToCheck)!.values;
+    expect(quantities["qto.length"]).toBeGreaterThan(0);
+    expect(quantities["qto.volume"]).toBeUndefined();
+    expect(quantities["qto.mass"]).toBeUndefined();
+    const precast = { ...beamToCheck, classId: "struct.beam_precast", sectionName: "IT42/24" };
+    expect(measureElement({ ...current.elements, B1: precast }, precast)!.values["qto.volume"]).toBeUndefined();
     expect(beamSectionUnresolved(current, beamToCheck)).toMatchObject({ elementIds: ["B1"] });
   });
 
