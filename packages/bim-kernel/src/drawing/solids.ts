@@ -4,7 +4,7 @@ import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
 import { kindRowOf } from "../kinds/rows";
 import type { KindSolidShape } from "../registry/kind-row-faces";
 import { activeClassRegistry } from "../registry";
-import { classSolidsOf, hasClassSolids, type ClassSolidPart } from "../kinds/class-solids-point";
+import { classSolidsOf, hasClassSolids, type ClassSolidPart, type ClassSolidPurpose } from "../kinds/class-solids-point";
 import { localBounds, partToWorld, resolveGeometry } from "../parts";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { mountedPositions } from "../part-mount";
@@ -122,8 +122,8 @@ export function hull2(points: readonly Vec2[]): Vec2[] {
  * documents, systems). `floorMm` places legacy elements that carry no level
  * elevation (the drawing view's level).
  */
-export function elementSolid(model: ModelState, el: BimElement, floorMm: number): ElementSolid | null {
-  const byClass = hasClassSolids() ? classSolidsOf(el, { elements: model.elements, floorMm }, activeClassRegistry()) : null;
+export function elementSolid(model: ModelState, el: BimElement, floorMm: number, purpose: ClassSolidPurpose = "display"): ElementSolid | null {
+  const byClass = hasClassSolids() ? classSolidsOf(el, { elements: model.elements, floorMm }, activeClassRegistry(), purpose) : null;
   if (byClass) return solidOfParts(el.id, byClass);
   const face = kindRowOf(el.kind)?.solid;
   if (face) {

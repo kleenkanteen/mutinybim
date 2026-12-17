@@ -1,7 +1,6 @@
 import {
   activeClassRegistry,
   beamDimensions,
-  classSolidsFace,
   classSolidsOf,
   columnVerticalSpan,
   slabTop,
@@ -642,8 +641,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const baseLvl = p ? elements[p.levelId] : undefined;
       const named = baseLvl?.kind === "level" ? baseLvl.elevationMm : levelElevationByName(el.partition?.level ?? "");
       const floor = named ?? 0;
-      const body = classSolidsFace(el, elements, activeClassRegistry());
-      const classParts = body?.(el, { elements, floorMm: floor });
+      const classParts = classSolidsOf(el, { elements, floorMm: floor }, activeClassRegistry(), "check");
       // A class can explicitly withhold an unverified body from clash checks.
       // Missing providers and null still defer to the ordinary beam geometry.
       if (classParts?.length === 0) return null;
