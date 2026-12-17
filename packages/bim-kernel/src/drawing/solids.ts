@@ -1,4 +1,5 @@
 import type { ViewCategory } from "../documents";
+import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
 import { kindRowOf } from "../kinds/rows";
@@ -291,6 +292,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
       };
     }
     case "beam": {
+      if (purpose === "check" && !statedBeamDimensions(model.elements, el)) return null;
       const block = rectangularBeamPrism(el, { elements: model.elements, floorMm });
       if (!block) return null;
       const piece = prism(block.outline, block.z0, block.z1, block.tilt0, block.tilt1);
