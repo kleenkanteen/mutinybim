@@ -27,7 +27,7 @@ import { activeServiceRegistry } from "../services/registry";
 import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
 import { PART_CATEGORIES, connectorSchema, type ParamDef, type PartCategory, type PartConnector, type PartTypeDefinition } from "../parts";
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
-import { elementSolid } from "../drawing/solids";
+import { elementSolid, meshAabbCorners } from "../drawing/solids";
 import { OPENING_SILL_KEY, OPENING_VOID_ROW } from "../hosting/rows";
 import { profileAreaMm2 } from "../placement/geometric-math";
 import { wallBaseAtMm } from "../placement/surface-bind";
@@ -752,6 +752,12 @@ function drawnDepth(el: BimElement, level: Level): number | null {
   let min = Infinity;
   let max = -Infinity;
   for (const piece of solid?.pieces ?? []) for (const q of [...piece.r0, ...piece.r1]) {
+    min = Math.min(min, q.z);
+    max = Math.max(max, q.z);
+  }
+  // Catalogue profiles may supply a mesh instead of lofted rings. Compare
+  // its vertical extent for these level beams, as the model views do.
+  if (solid?.mesh) for (const q of meshAabbCorners(solid.mesh.positions)) {
     min = Math.min(min, q.z);
     max = Math.max(max, q.z);
   }
