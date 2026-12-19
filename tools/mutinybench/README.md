@@ -306,6 +306,20 @@ One JSON object per line. `t_ms` is milliseconds since the run started.
   `runner_down` is true when a script call met the runner's start failure.
   None of them says a run was right or wrong.
 
+## Compare staged feedback without running agents
+
+Run the offline report on the synthetic metadata fixture:
+
+    npm run mutinybench -- feedback-report tools/mutinybench/fixtures/paired-feedback.synthetic.json
+
+This neither starts a model/provider nor reads agent traces, prompts, model files, score rules or holdout sets. It is not a CI or release gate. The fixture numbers are fabricated to check the reporter, not pilot results.
+
+The local input is a single metadata-only JSON file (maximum 4 MB) in the format of the fixture. The plan declares a retained case inventory per severity, exact request and starting-model digests, the pinned external grader and common run context, the two distinct feedback policies, and a named tokenizer/usage basis. Include a separate arm for each planned pair and repeat. Do not copy prompts, held-back rules, grader details or private logs into the JSON. The external operator must establish that both arms really used the recorded inputs and that the separate scoring was not exposed to the agent. The report checks metadata for consistency but does not authenticate execution.
+
+For each arm supply the grader's explicit counts of checked rules, redlines among those checked, and rules not checked. A missing arm, missing grade, changed invariant, missing life-safety coverage, life-safety redline/not-checked outcome, or worse terse outcome suppresses the paired token delta. Raw validated counters remain visible so an adverse run does not disappear. No improvement is inferred across the whole study from the subset with comparable outcomes.
+
+Optional agent usage may include a complete disjoint breakdown under token_breakdown, with freshInput, cacheRead, cacheWrite and output, all nonnegative whole numbers. Report the tokenizer/provider counter basis in the study plan and each arm. The runner preserves a complete breakdown if provided, in addition to its legacy counters. It never uses legacy input_tokens as a replacement for fresh input or treats unknown cache counters as zero. The report leads with redlines by tier and never shows a tokens-per-cleared-issue ratio or implies a general percentage from a pilot.
+
 ## Read the traces
 
 ```
@@ -360,10 +374,11 @@ that drops or blurs a check can't make a run complete.
   with `value` or `values` and `tolerance`, `asks_question`,
   `ends_with_question`; for negatives `must_not_match`, `must_not_contain`);
   `tool_result` (`tool`, `status`/`status_in`, `message_any`, `or_reply_any`,
-  `field` + `contains`, `numbers` (in the answer, or in its `field`; digits
-  inside ids don't count), `must_not_contain`). A negative `final_model` or
-  `tool_result` check fails when what it describes is true. A check written as
-  prose, and a `tool_result` `assert`, are unchecked.
+  `field` + `contains`, `numbers`, `must_not_match`, `must_not_contain`).
+  `message_any`, `numbers` and `must_not_match` apply to the same answer or
+  its selected `field`. Digits inside ids don't count as numbers. A negative
+  `final_model` or `tool_result` check fails when what it describes is true.
+  A check written as prose, and a `tool_result` `assert`, are unchecked.
 - `nothing_else_changed`: the diff's added, removed and changed elements
   against `may_add` ("1 run_segment and up to 2 run_fittings on sa-1";
   "script change notes" allows the record an applied script's `notes` adds),

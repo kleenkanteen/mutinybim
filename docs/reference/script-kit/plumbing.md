@@ -9,13 +9,15 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.setSystemDesign`](#plumbingsetsystemdesign): Configures design inputs on a pipe system via `set_system_design`: fuel gas (inlet pressure, allowable drop, `longest_length` vs `branch_length`, natural gas/propane, heating value), domestic water (static pressure, WS-1 `flowTest` curve, demand curve, fixed losses), DHWR (`dhwr` loop settings), storm (`rainfallInPerHr`), and drainage slopes/rules.
 - [`plumbing.sizeSystem`](#plumbingsizesystem): Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings.
 - [`plumbing.placeAccessory`](#plumbingplaceaccessory): Places a typed inline plumbing/gas accessory on a straight pipe segment (`place_run_accessory` for gas regulators with outlet/drop/vent params, shutoff/ball/gate/check/balancing valves, cleanouts, drip legs, P-traps; or inline `insertPartOnRun` for backflow devices `rpz`/`dcva`/`pvb`) using typed length units for `at` or `fromEnd`.
-- [`plumbing.proposeCleanouts`](#plumbingproposecleanouts): Invokes the `plumbing.cleanouts` spacing & direction-change proposer on horizontal drainage piping and returns proposed cleanout spots (or inserts them in-line when `apply: true`).
+- [`plumbing.reviewIndirectWaste`](#plumbingreviewindirectwaste): Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor.
+- [`plumbing.proposeCleanouts`](#plumbingproposecleanouts): Proposes the cleanouts the project's code asks for on sanitary and grease waste drains, and inserts them in line when `apply: true`.
 - [`plumbing.moveStack`](#plumbingmovestack): Moves a whole sanitary, vent, storm or condensate stack in plan in one undo step, without a delete and re-lay. `stack` is any one of its pipes, a takeoff or stub on it, the route that drew it, or a named stack's id, number or name.
 - [`plumbing.manageStack`](#plumbingmanagestack): Typed wrapper for vertical plumbing stacks (sanitary, vent, storm, and condensate `CD`): name/create stacks (`name_stacks`), edit or reassign stack tags/rooms/pipes (`edit_stack`), remove stack names (`delete_stacks`), set base-of-stack clearance checks (`set_stack_checks`), or list stacks (`bim_plumbing_catalog`).
 - [`plumbing.setInsulationSchedule`](#plumbingsetinsulationschedule): Saves the project pipe insulation schedule (`plumbing_settings` catalog entry) with typed nominal size bands and wrap thicknesses, and optionally applies `set_pipe_insulation` to routed pipe systems.
 - [`plumbing.gasReport`](#plumbinggasreport): Runs `plumbing.gas_system` (IFGC 402.4 zone-by-zone sizing) on a fuel gas system and returns total MBH, pressure zones, pipe size proposals, and findings.
 - [`plumbing.waterReport`](#plumbingwaterreport): Runs `plumbing.size_system`, `plumbing.pipe_system`, and `plumbing.pressure_report` on a domestic water system, returning WSFU, design GPM, available/allowable friction, critical fixture pressure, proposals, and findings.
 - [`plumbing.outfallReport`](#plumbingoutfallreport): Audits every gravity drainage branch reaching one or all sewer outfalls (`plumbing.outfall_audit`): slope, invert clearance (IPC 712.1), per-branch fixture flood-level rim vs. manhole rim, and IPC 715.1 backwater valve protection (excluding vents and cleanout/VTR terminals).
+- [`plumbing.serviceDemand`](#plumbingservicedemand): Water and sewer demand for a utility service-availability letter (`plumbing.service_demand`) from a unit mix (`{ "1BR": 120, "2BR": 80 }`, or the model's unit spaces) and amenities (pool, clubhouse, fitness, retail): total WSFU, peak gpm on a demand curve, average-day gpd, meter and service size, sewer average gpd by bedroom and use, peak factor and peak flow, every rate cited and overridable (the utility's rates govern). `table` places a Utility demand summary on a sheet.
 - [`plumbing.connectCombustionVent`](#plumbingconnectcombustionvent): Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.
 - [`plumbing.getCodeRules`](#plumbinggetcoderules): Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, trap to vent distance by trap size (IPC Table 909.1), dry vent rise above the flood level rim, air admittance valve limits, water velocities & PRV, drainage slopes).
 - [`plumbing.configureCodeRules`](#plumbingconfigurecoderules): Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards). venting takes the limits the venting lint rules read: trapToVentMaxFtByTrapIn (IPC Table 909.1; replaces the table whole), trapArmMaxFallDiameters (909.2), backToBackWcMinIn (706.3 exception: back-to-back water closets on a double sanitary tee; 0 for none), fixtureOutletToTrapMaxIn (1002.1), wetVentMaxUpstreamFixtures (912.2.1), dryVentMinRiseAboveFloodRimIn (905.4 / 905.5), aavMinAboveDrainIn, aavStackMinAboveFloodRimIn, aavRequireSameFloor and aavRequireOpenAirVent (918), ventUpsizeOverFt (906.2).
@@ -49,13 +51,13 @@ export default defineScript({
 
 ## plumbing.sizeSystem
 
-Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings. Name the code with `plumbingEdition` / `fuelGasEdition` (`plumbing_edition` / `fuel_gas_edition`, the names a refusal gives, work too) or `state`. Sanitary: a drain laid at a nominal slope (1/8, 1/4 in per ft) is read at that slope's column of Table 710.1(1); no drain is proposed smaller than 3 in. below a water closet, whether a drawn fixture or a typical load point whose `building.loadTemplate` has one, nor smaller than the waste connection a typical load point writes (`sizes.w`); a pipe nothing drains through is left as drawn. See the `typical-bath-group-stack` example.
+Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings. Name the code with `plumbingEdition` / `fuelGasEdition` (`plumbing_edition` / `fuel_gas_edition`, the names a refusal gives, work too) or `state`. Sanitary: a drain laid at a nominal slope (1/8, 1/4 in per ft) is read at that slope's column of Table 710.1(1); no drain is proposed smaller than 3 in. below a water closet, whether a drawn fixture or a typical load point whose `building.loadTemplate` has one, nor smaller than the waste connection a typical load point writes (`sizes.w`); a pipe nothing drains through is left as drawn. Vent: each proposal says what it is sized as (`ventKind`): a stack vent or vent stack (906.1, Table 906.1 on the DFU at the stack's base, the same number `plumbing.manageStack` lists, and the developed length from the vent connection to the open air), a vent header where stack vents join to one terminal (904.5: the sum of the stacks' DFU, the length from the base of the most distant stack), or an individual, branch or relief vent (906.2); `dfu`, `developedLengthFt` and `stacks` say what it was sized on, and no size below 906.1 / 906.2 is offered (a stack is read at the larger of its drawn and required size). See the `typical-bath-group-stack` and `vent-header-stacks` examples.
 
 ```ts
 sizeSystem(ctx: ScriptContext, spec: PlumbingSizeSystemSpec): PlumbingSizeSystemResult
 ```
 
-Topics: fixture units, plumbing, size pipes, pipe sizing, gas sizing, water sizing, drain sizing, sanitary sizing, soil stack, water closet minimum, typical load point, plumbing_edition, set_pipe_sizes, ifgc, ipc
+Topics: fixture units, plumbing, size pipes, pipe sizing, gas sizing, water sizing, drain sizing, sanitary sizing, soil stack, water closet minimum, typical load point, plumbing_edition, set_pipe_sizes, ifgc, ipc, vent sizing, stack vent, vent stack, vent header, 904.5, 906.1, 906.2, relief vent
 
 <details><summary>Example script</summary>
 
@@ -107,15 +109,78 @@ export default defineScript({
 
 </details>
 
+## plumbing.reviewIndirectWaste
+
+Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. For unlisted pipe, supply the bare outlet outsideDiameter as a positive length for this review only. Otherwise a downward vertical outlet gives only the elevation gap, without a margin or limit check. Omit outsideDiameter for listed sizes. A full projection reports outsideDiameter and diameterSource (catalog or supplied). Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.
+
+```ts
+reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview
+```
+
+Topics: indirect waste, condensate, condensate air gap, discharge, air gap, receptor, floor sink, missed drain, open outlet, air break, drain alignment, outlet diameter, outside diameter, edge margin
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Two open outlets, two possible floor sinks and an unverified selection.
+// The dimensions and limits are study inputs. Confirm actual openings, rim,
+// discharge direction, splash, flow and local requirements separately.
+import { building, defineScript, equipment, plumbing, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "mep_system", "load_point"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare an open pipe with two candidate receptors before selecting its discharge location." });
+    const inch = units.in;
+    const level = building.level(ctx, { name: "Discharge study", elevation: inch(0) });
+    const at = (x: number) => ({ x: inch(x), y: inch(0) });
+    const place = (mark: string, x: number) => equipment.place(ctx, {
+      level, mark, type: "builtin:plumbing-floor-sink@1", at: at(x), height: inch(-8),
+    }).id;
+    const near = place("FS-1", 0), far = place("FS-2", 36);
+    const pipe = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"),
+      system: { id: "study-iw", name: "Indirect waste", kind: "indirect_waste" },
+      height: inch(36), points: [at(0), { ...at(0), height: inch(6) }],
+    });
+    const end = { segment: pipe.segment(1), end: "end" } as const;
+    const opening = { width: inch(10), depth: inch(10), rimOffset: inch(8) };
+    const review = { ...end, opening, minimumGap: inch(3), maximumGap: inch(9) };
+    ctx.report("Centred", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: near }));
+    ctx.report("Misses FS-2", plumbing.reviewIndirectWaste(ctx, { ...review, receptor: far }));
+    ctx.report("No receptor", plumbing.reviewIndirectWaste(ctx, end));
+    // This 1 in PVC size lacks a listed OD. Its downward drop still has a
+    // known elevation gap, but the edge clearance remains unverified.
+    const drain = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "pvc"),
+      system: { id: "study-cd", name: "Condensate", kind: "condensate" },
+      height: inch(36), points: [at(36), { ...at(36), height: inch(6) }],
+    });
+    const outlet = { segment: drain.segment(1), end: "end", opening, receptor: far } as const;
+    ctx.report("Condensate", plumbing.reviewIndirectWaste(ctx, outlet));
+    // A synthetic field measurement, never inferred from the nominal size.
+    ctx.report("Condensate with measured OD", plumbing.reviewIndirectWaste(ctx, {
+      ...outlet, outsideDiameter: units.mm(33.4),
+    }));
+    ctx.label("Review indirect waste and condensate outlets over floor sinks");
+  },
+});
+```
+
+</details>
+
 ## plumbing.proposeCleanouts
 
-Invokes the `plumbing.cleanouts` spacing & direction-change proposer on horizontal drainage piping and returns proposed cleanout spots (or inserts them in-line when `apply: true`).
+Proposes the cleanouts the project's code asks for on sanitary and grease waste drains, and inserts them in line when `apply: true`. It proposes exactly what the `cleanout-required-missing` check flags, from the same rule: spacing (IPC 708.1.1), each change of direction over 45° (708.1.4, where the cleanout at the first change serves the changes in the next 40 ft), and the building drain/sewer junction (708.1.3). It adds the base of a stack (IPC 2015 708.3.4) or a drain's upper end (UPC 707.4) only when `plumbing.getCodeRules(ctx).cleanouts` asks for them. Those spots follow `codeBasis`, and the VPC 2021 asks for neither. Cleanout equivalents count (708.1.6): a water closet's integral trap, and a removable P-trap (a lavatory or sink) for drain piping up to one size larger than the trap (708.1.5 Exception 1). Neither counts at the sewer junction. Confirm removal without disturbing concealed piping on each fixture using `plumbing_gas.cleanout_access` (integral_trap or removable_trap) and verify `plumbing_gas.cleanout_first_turn_mm` along its horizontal drain. Without both, the first change needs a cleanout. The 40 ft grouping begins at that change. Condensate and storm drains are left out, with a note. `passes` is true only when nothing required is unserved. Include `service_catalog` in reads.kinds so the project's code rules are read.
 
 ```ts
 proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult
 ```
 
-Topics: plumbing, cleanouts, cleanout spacing, drainage, dwv, ipc 708, propose cleanouts
+Topics: plumbing, cleanouts, cleanout spacing, drainage, dwv, ipc 708, propose cleanouts, cleanout equivalent, 708.1.6, 708.1.4, 708.1.3, removable trap, water closet, base of stack, vpc, virginia
 
 <details><summary>Example script</summary>
 
@@ -123,7 +188,7 @@ Topics: plumbing, cleanouts, cleanout spacing, drainage, dwv, ipc 708, propose c
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["service_catalog"] },
   parameters: {},
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary", name: "Sanitary" }, height: units.ft(-2), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(120), y: units.ft(0) }] });
@@ -369,6 +434,38 @@ export default defineScript({
   run(ctx) {
     const audit = plumbing.outfallReport(ctx);
     ctx.report("Sewer outfall audit", { outfalls: audit.outfalls.length, branches: audit.totalBranches, findings: audit.findingCount });
+  },
+});
+```
+
+</details>
+
+## plumbing.serviceDemand
+
+Water and sewer demand for a utility service-availability letter (`plumbing.service_demand`) from a unit mix (`{ "1BR": 120, "2BR": 80 }`, or the model's unit spaces) and amenities (pool, clubhouse, fitness, retail): total WSFU, peak gpm on a demand curve, average-day gpd, meter and service size, sewer average gpd by bedroom and use, peak factor and peak flow, every rate cited and overridable (the utility's rates govern). `table` places a Utility demand summary on a sheet. Preliminary, for coordination.
+
+```ts
+serviceDemand(ctx: ScriptContext, spec: ServiceDemandSpec): ServiceDemandReport
+```
+
+Topics: plumbing, civil, service availability, availability letter, will serve, utility demand, water demand, sewer flow, sewer demand, wastewater flow, gpd, gallons per day, peak gpm, wsfu, fixture units, unit mix, bedrooms, dwelling units, multifamily, amenities, pool, clubhouse, meter size, water meter, service size, peak factor, harmon, hunter curve
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, calc: ["plumbing.service_demand"] },
+  parameters: {},
+  run(ctx) {
+    const demand = plumbing.serviceDemand(ctx, {
+      unitMix: { "1BR": 24, "2BR": 16, "3BR": 4 },
+      // Fixture units per unit: the firm's values, or leave unitTypes out to read the project's UNIT-1BR… load templates.
+      unitTypes: { "1BR": { wsfu: 5.2 }, "2BR": { wsfu: 8.4 }, "3BR": { wsfu: 8.4 } },
+      amenities: [{ kind: "pool", persons: 40, fixtures: { HB: 1 } }, { kind: "retail", area: 2400, fixtures: { "WC-FT": 1, LAV: 1 } }],
+    });
+    ctx.report("Utility demand", { peakGpm: demand.water.peakGpm, meter: demand.water.meter?.size, service: demand.water.service?.size, sewerGpd: demand.sewer.averageGpd, peakSewerGpd: demand.sewer.peakGpd, notes: demand.notes });
   },
 });
 ```

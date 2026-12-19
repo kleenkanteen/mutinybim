@@ -12,6 +12,7 @@ import { Separator } from '../ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { linkedSupplyOf, syncLuminaireEmergencyEdits } from './electrical/linked-supply'
 import type { EquipmentParameter } from './equipment-list/parameters'
+import { confirmedExportSource } from './export-3d/saved-export-source'
 import { LinkedElementProperties } from './LinkedElementProperties'
 import { selectionRows } from './selection-rows'
 import type { ModelSession, Selection } from './model-session'
@@ -182,7 +183,7 @@ export function SelectionPanel({
       dzMm: number,
       packValues?: Record<string, ParamValue | null>,
     ): string | null => {
-      const synced = syncLuminaireEmergencyEdits(el, definition, values, packValues ?? {})
+      const synced = syncLuminaireEmergencyEdits(el, definition, values, packValues ?? {}, view?.elements)
       if (Object.keys(synced.partValues).length > 0 || mark !== undefined) {
         const refused = session.setPartValues(el.id, 'instance', synced.partValues, mark)
         if (refused) return refused
@@ -205,6 +206,11 @@ export function SelectionPanel({
         canEdit={canEdit}
         saving={saveLabel}
         onPositionPreview={previewPosition}
+        getTravelModel={() => {
+          const channel = session?.syncChannel()
+          if (!session || !channel || channel.pendingCount()) return null
+          return confirmedExportSource(channel, session.liveModelId(), viewStore.getSnapshot().model?.modelId ?? null)
+        }}
         onShowTravel={travelViewOpen ? showTravel : undefined}
         saveMessage={saveMessage}
         formatValue={(def, value) => session.formatValue(def, value)}

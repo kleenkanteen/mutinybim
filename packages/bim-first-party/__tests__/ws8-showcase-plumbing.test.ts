@@ -176,7 +176,10 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
 
     const gn = gasNetwork(model, "sys-gas");
     expect(gn).not.toBeNull();
-    expect(gn?.totalMbh).toBe(271);
+    // The 48FCDA06 low-gas unit draws 67 MBH to deliver 54 MBH. Size the line on input.
+    expect(gn?.appliances.find(a => a.elementId === "rtu-1")?.mbh).toBe(67);
+    expect(gn?.appliances.find(a => a.elementId === "wh-2")?.mbh).toBe(199);
+    expect(gn?.totalMbh).toBe(67 + 199);
     expect(gn?.zones).toHaveLength(2);
     expect(gn?.zones[0]?.inletInWc).toBeCloseTo(55.4, 1);
     expect(gn?.zones[1]?.inletInWc).toBeCloseTo(7, 1);
@@ -195,6 +198,17 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     expect(dripRtu1?.kind).toBe("run_fitting");
     if (dripWh2?.kind === "run_fitting") expect(dripWh2.family).toBe("pipe.gas.drip_leg");
     if (dripRtu1?.kind === "run_fitting") expect(dripRtu1.family).toBe("pipe.gas.drip_leg");
+  });
+
+  it("dimensions the drafted RPZ discharge at the grate in active sheet units", () => {
+    const metric = executeCommand(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    if (!metric.ok) throw new Error(metric.error.message);
+    for (const [state, gap] of [[model, "0'-2\" GAP"], [metric.model, "51 GAP"]] as const) {
+      const scene = buildSheetSceneFor(state, "sheet-p501", { projectName: "MutinyBIM Showcase" });
+      const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
+      expect(labels).toContain(gap);
+      expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO DIRECT CONNECTION");
+    }
   });
 
   it("builds the flagship 5-sheet plumbing set (P-001..P-501) with live calc sheets, WS-6 linkedElementIds, and WS-9 clickable cut_sheet links", () => {
@@ -487,7 +501,8 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     const venting = analyzeVentLayout(model);
     // No venting finding, the P-001 valve detail included: its drain has a stack vent to the open air (IPC 918.7).
     expect(venting.findings.map((f) => [f.code, f.anchorId, f.systemId])).toEqual([]);
-    expect(Object.fromEntries(venting.fixtures.map((f) => [f.mark, f.ventedBy]))).toEqual({ "WC-1": "wet", "WC-2": "wet", "WC-3": "wet", "WC-4": "wet", "L-1": "own", "L-2": "own", "L-3": "own", "L-4": "own", "KS-1": "own", "KS-AAV": "dry", "LAV-AAV": "stack", "WC-1A": "dry", "WC-1B": "dry" });
+    // P-112 (#1304): the tub is vented past the in-line cleanout on its drain; the walk goes through the cleanout.
+    expect(Object.fromEntries(venting.fixtures.map((f) => [f.mark, f.ventedBy]))).toEqual({ "WC-1": "wet", "WC-2": "wet", "WC-3": "wet", "WC-4": "wet", "L-1": "own", "L-2": "own", "L-3": "own", "L-4": "own", "KS-1": "own", "KS-AAV": "dry", "LAV-AAV": "stack", "WC-1A": "dry", "WC-1B": "dry", "WC-P112": "dry", "L-P112": "own", "BT-P112": "dry" });
     // The kitchenette sink joins the building drain downstream of the last wet-vented fixture on Level 1 (IPC 912.1): WC-1 at 4'-0", KS-1 at 3'-1".
     const drainJoint = (prefix: string) => Object.values(model.elements).find((el) => el.kind === "run_fitting" && el.id.startsWith(`${prefix}-`) && el.host?.segmentId === "san-main-s1");
     const ksJoint = drainJoint("san-ks1");

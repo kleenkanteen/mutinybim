@@ -8,8 +8,11 @@ import {
   commandSchema,
   decisionImpactsFor,
   partsOfChangedTypes,
+  partTravelContact,
+  type PartTravelContact,
   dependsOn,
   directTouchedIdsOf,
+  lastResortFittingWords,
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
@@ -68,6 +71,7 @@ import {
 } from "./output";
 import type { WorkNotes } from "./provenance";
 import { markScriptRefusal } from "./refusal";
+import { presentationRenderSchema, renderExportIssue } from "./render-job";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceHoldsAll, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
 import { ScriptBuildError, bindWorking } from "./working";
 
@@ -214,6 +218,7 @@ export interface ScriptContext {
    * `includePrivateNotes: true` when building the slice.
    */
   readonly model: SliceReader;
+  partTravelContact(partId: string, positionId: string, target: number): PartTravelContact;
   /** A new id, the same on every run with the same script, values and slice revision. */
   id(prefix?: string): string;
   /** Seeded randomness in [0, 1): use this, never Math.random. */
@@ -520,6 +525,14 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const ctx: ScriptContext = {
     kind,
     model: sliceReader(input.slice, () => working),
+    partTravelContact(partId, positionId, target) {
+      if (!input.slice.complete) return { kind: "not-checked", reason: "Travel needs the complete model. Request reads.all." };
+      const part = working.elements[partId];
+      const type = part?.kind === "part" && working.elements[part.typeId];
+      const sweep = type && type.kind === "part_type" && type.definition.positions?.find(p => p.id === positionId)?.sweep;
+      if (!sweep || part?.kind !== "part") return { kind: "not-checked", reason: "The placed part or travel position is unavailable." };
+      return partTravelContact(working, part, sweep, target);
+    },
     id: (prefix) => deterministicId(seed, counter++, prefix),
     random,
     label(text) {
@@ -703,8 +716,15 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const plain = plainData(words, value);
       if (reportsCut) return;
       const entry = { label: words, value: plain };
-      const bytes = jsonBytes(entry) + 1;
-      if (reports.length >= MAX_SCRIPT_REPORTS - 1 || reportBytes + bytes > MAX_SCRIPT_REPORT_BYTES - jsonBytes(REPORTS_CUT) - 1) {
+      const bytes = jsonBytes(entry) + (reports.length ? 1 : 0);
+      if (reports.length >= MAX_SCRIPT_REPORTS || reportBytes + bytes > MAX_SCRIPT_REPORT_BYTES) {
+        // Reserve space for a notice only once a report actually overflows.
+        // Keep a complete prefix, counting commas only between entries.
+        const noticeBytes = jsonBytes(REPORTS_CUT);
+        while (reports.length && (reports.length >= MAX_SCRIPT_REPORTS || reportBytes + 1 + noticeBytes > MAX_SCRIPT_REPORT_BYTES)) {
+          const removed = reports.pop();
+          reportBytes -= jsonBytes(removed) + (reports.length ? 1 : 0);
+        }
         reports.push(REPORTS_CUT);
         reportsCut = true;
         return;
@@ -763,6 +783,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (cleanScope.kind === "elements" && cleanScope.ids.length === 0) {
         throw new ScriptRunError('ctx.export elements scope requires at least one non-empty id.');
       }
+      const parsed = request.render === undefined ? undefined : presentationRenderSchema.safeParse(request.render);
+      if (parsed && !parsed.success) throw new ScriptRunError(`ctx.export render: ${parsed.error.issues.map((i) => `${i.path.join(".") || "render"}: ${i.message}`).join("; ")}.`);
+      const render = parsed?.data;
+      const issue = renderExportIssue({ target, scope: cleanScope, ...(render ? { render } : {}) }, exportsList.filter((r) => r.render).length);
+      if (issue) throw new ScriptRunError(issue);
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       exportsList.push({
         target,
@@ -775,6 +800,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.upAxis !== undefined ? { upAxis: request.upAxis } : {}),
         ...(request.version !== undefined ? { version: request.version } : {}),
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
+        ...(render ? { render } : {}),
       });
     },
     analyze(request) {
@@ -889,9 +915,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!parsed.success) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a valid edit: ${commandIssueMessage(parsed.error, one)}${unitWords(command)}${missingTradesWords(input.slice)}`);
       const step = isEditBatchCommand(parsed.data) ? parsed.data.commands[0] : undefined;
       if (!step) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a single edit.`);
-      // An undo is one result on its own (the kernel never batches it): it lands as the bare `undo` command.
-      if (steps[0]?.type === "undo") throw new ScriptRunError(`Step ${n} (${command.type}): ${UNDO_ALONE}`);
-      if (step.type === "undo" && steps.length > 0) throw new ScriptRunError(`Step ${n} (undo): ${UNDO_ALONE}`);
+      // An undo or a discard is one result on its own (the kernel never batches either): it lands as the bare command.
+      const first = steps[0]?.type;
+      if (first === "undo" || first === "discard_branch_changes") throw new ScriptRunError(`Step ${n} (${command.type}): ${first === "undo" ? UNDO_ALONE : DISCARD_ALONE}`);
+      if ((step.type === "undo" || step.type === "discard_branch_changes") && steps.length > 0) throw new ScriptRunError(`Step ${n} (${step.type}): ${step.type === "undo" ? UNDO_ALONE : DISCARD_ALONE}`);
+      if (step.type === "discard_branch_changes") {
+        // Decided by the host and the model server on Main at the branch's start, which a sealed run doesn't hold (#1335):
+        // recorded as it is; the preview the host shows comes from that decision.
+        steps.push(step);
+        return;
+      }
       // Direct catalog edits and checks.configureRules share this step, including edits in ctx.editSteps.
       if (step.type === "save_catalog_entry" && step.entry.type === "lint_settings") {
         const entry = step.entry;
@@ -909,6 +942,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : {}),
         ...(step.type === "undo" ? undoContext(input.slice, step.revision, n) : {}),
       };
+      const priorElements = working.elements;
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
       if (!result.ok) {
         const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error, step) : null;
@@ -963,6 +997,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       // A resize stretch whose end was on a tap moved that end clear of it; say where it went.
       const movedOffTap = step.type === "resize_stretch" ? (result.summary ?? []).filter((line) => / of the stretch at .* was on the /.test(line)) : [];
       if (movedOffTap.length > 0) ctx.report(`Step ${n} (resize_stretch): stretch end moved off a tap`, movedOffTap.join(". "));
+      // A last-resort fitting (an unvaned mitred elbow) the step made is a warning in the preview, never silent.
+      const lastResort = withPackSet(input.packs, () => lastResortFittingWords(priorElements, result.model.elements, directTouchedIdsOf(result) ?? result.changedIds));
+      if (lastResort.length > 0) ctx.report(`Warning: step ${n} (${step.type}) made a last-resort fitting`, lastResort.join(" "));
     },
     parts: {
       define(typeId, def) {
@@ -1006,7 +1043,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   }
   const hasSubstantiveModelEdit = steps.some((s) => !GRAPH_ONLY_COMMAND_TYPES.has(s.type));
   // An undo lands alone as the kernel's bare `undo` (#1335): it restores the revision exactly and keeps no change note.
-  const isUndo = steps[0]?.type === "undo";
+  const isUndo = steps[0]?.type === "undo" || steps[0]?.type === "discard_branch_changes";
   const keepsChangeNote = kind !== "part" && branchAction === null && steps.length > 0 && !isUndo && serverReads(GRAPH_DETERMINATIONS_FEATURE);
   if (privateNote && !keepsChangeNote) {
     const because = isUndo ? "an undo restores the saved revision exactly and keeps no change note"
@@ -1029,7 +1066,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     if (steps.length > 0 || types.length > 0) throw withReports(new ScriptBuildError(BRANCH_MIXED_ERROR), reports);
     const chosen: ScriptBranchAction = pendingBranch;
     const defaultBranchLabel =
-      chosen.action === "merge_into"
+      chosen.action === "pull_comment" ? "Post a model pull request comment"
+        : chosen.action === "merge_into"
         ? `Merge ${chosen.source ? `branch "${chosen.source}"` : "the current branch"} into branch "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
         : chosen.action === "rebase"
           ? `Rebase current branch onto ${chosen.onto === "main" ? "Main" : "its parent"}${chosen.summary ? `: ${chosen.summary}` : ""}`
@@ -1075,9 +1113,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
   if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
     throw withReports(
-      new ScriptRunError(
-        'Strict provenance is enabled: scripts that modify the model must update the Storybook with ctx.note({ publicNote: "why this change was made" }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / ctx.decisions.supersede(...).',
-      ),
+      new ScriptRunError(STRICT_PROVENANCE_NOTE_WORDS),
       reports,
     );
   }
@@ -1223,8 +1259,15 @@ function isRefusal(value: unknown): value is { readonly refused: string } {
   return typeof value === "object" && value !== null && "refused" in value && typeof value.refused === "string";
 }
 
+/**
+ * Why a run that edits a strict-provenance model with no Storybook note stops. The run and the
+ * check before it (`scriptPreflight`, behind bim_check_output) say these same words.
+ */
+export const STRICT_PROVENANCE_NOTE_WORDS =
+  'Strict provenance is enabled: scripts that modify the model must update the Storybook with ctx.note({ publicNote: "why this change was made" }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / ctx.decisions.supersede(...).';
+
 /** Commands that only mutate graph/provenance metadata and do not require an additional Storybook note. */
-const GRAPH_ONLY_COMMAND_TYPES: ReadonlySet<string> = new Set([
+export const GRAPH_ONLY_COMMAND_TYPES: ReadonlySet<string> = new Set([
   "record_determination",
   "supersede_determination",
   "set_requirement_state",
@@ -1306,6 +1349,9 @@ export function checkScriptSource(source: string): string[] {
 
 /** Said when a script mixes an undo with other edits. */
 export const UNDO_ALONE = "an undo is a result on its own; run it in its own script, then run other edits in another";
+
+/** Said when a script mixes discarding branch changes with other edits. */
+export const DISCARD_ALONE = "discarding branch changes is a result on its own; run it in its own script, then run other edits in another";
 
 /**
  * The history and actor an undo step is decided on, from the slice's

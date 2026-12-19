@@ -43,7 +43,7 @@ import { MECHANICAL_SCHEDULE_TEMPLATES } from "./schedules/templates";
 import { MECHANICAL_KEYNOTE_TABLES } from "./keynotes";
 import { ROUTE_CONSTRAINT_POINT } from "@permitzip/bim-kernel/rated-routes";
 import { MECHANICAL_AIR_LOAD_SECTION } from "./facets/air";
-import { MECHANICAL_SERVICE_LINE_CODES, MECHANICAL_SERVICE_ROWS } from "./services/rows";
+import { COMBUSTION_SERVICES, MECHANICAL_SERVICE_LINE_CODES, MECHANICAL_SERVICE_ROWS } from "./services/rows";
 import { DUCT_FITTING_FAMILY_ROWS } from "./routing/duct-families";
 import { MECHANICAL_END_TYPES } from "./connections/end-types";
 import { MECHANICAL_KINDS, TERMINAL_AIRFLOW_COMMAND } from "./kinds";
@@ -83,6 +83,7 @@ import { MECHANICAL_FIELD_PROVIDER } from "./fields/mechanical";
 import { VENTILATION_FIELD_PROVIDER } from "./fields/ventilation";
 import { balanceRules } from "./lint/balance";
 import { routeCrossingRules } from "./lint/route-crossings";
+import { tapRimRule } from "./lint/tap-rim";
 import { opposedTakeoffRules } from "./lint/opposed-takeoffs";
 import { withLintRank } from "@permitzip/bim-lint";
 
@@ -177,7 +178,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CONNECTOR_FACE_POINT, MECHANICAL_CONNECTOR_FACE_ROWS),
   contribute(ROUTE_CONSTRAINT_POINT, MECHANICAL_ROUTE_RULES),
   contribute(DESIGN_LIMIT_DEFAULT_POINT, MECHANICAL_DESIGN_LIMIT_DEFAULTS),
-  contribute(SERVICE_POINT, MECHANICAL_SERVICE_ROWS),
+  contribute(SERVICE_POINT, [...MECHANICAL_SERVICE_ROWS, ...COMBUSTION_SERVICES]),
   contribute(SERVICE_LINE_CODE_POINT, MECHANICAL_SERVICE_LINE_CODES),
   contribute(LOAD_SECTION_POINT, [MECHANICAL_AIR_LOAD_SECTION]),
   contribute(CONNECTOR_END_TYPE_POINT, MECHANICAL_END_TYPES),
@@ -187,7 +188,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   ventilationReaderContribution(OUTDOOR_AIR_ENGINE),
   contribute(PRESSURE_TARGET_POINT, [SPACE_USE_TARGETS]),
   contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...MULTI_ZONE_VENTILATION_CALCS, ...PRESSURIZATION_CALCS, ...PSYCHROMETRIC_CALCS, ...THERMAL_DESIGN_DAY_CALCS]),
-  contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules], BALANCE_LINT_RANK)),
+  contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule], BALANCE_LINT_RANK)),
   contribute(AGENT_TOOL_POINT, MECHANICAL_AGENT_TOOLS),
   contribute(PACK_READ_POINT, MECHANICAL_PACK_READS),
   contribute(MEASURE_RULE_POINT, [MECHANICAL_MEASURE_RULE]),
